@@ -13,7 +13,10 @@ interface Props {
 }
 
 const { title, description, current, docs = false } = Astro.props;
-const canonical = new URL(Astro.url.pathname, Astro.site);
+// build.format "file" makes pathname end in .html, but Cloudflare serves (and redirects to) the
+// extensionless URL. A canonical that points at a redirect keeps every page out of Google's index.
+const canonicalPath = Astro.url.pathname.replace(/(^|\/)index\.html$/, "$1").replace(/\.html$/, "");
+const canonical = new URL(canonicalPath, Astro.site);
 const fullTitle = title === "BYO" ? "BYO: open-source packages for better-auth apps" : `${title} · BYO`;
 ---
 
