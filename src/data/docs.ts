@@ -9,6 +9,7 @@ export const docsSources = [
   { product: "mailer", repo: "byo-oss/mailer" },
   { product: "support", repo: "byo-oss/support" },
   { product: "entitlements", repo: "byo-oss/entitlements" },
+  { product: "activity", repo: "byo-oss/activity" },
   { product: "core", repo: "byo-oss/core" },
 ] as const;
 

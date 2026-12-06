@@ -1,0 +1,527 @@
+---
+import { cellsFor } from "../lib/cells";
+import CodeBlock from "../components/CodeBlock.astro";
+import Frame from "../components/Frame.astro";
+import HeroArt from "../components/HeroArt.astro";
+import InstallTabs from "../components/InstallTabs.astro";
+import ReliesOn from "../components/ReliesOn.astro";
+import SectionHead from "../components/SectionHead.astro";
+import { getProduct } from "../data/site";
+import Base from "../layouts/Base.astro";
+
+const product = getProduct("activity");
+
+const features = [
+  { title: "One trail", text: "Three ways in: record(event) for the events other BYO packages emit, built-in capture of better-auth's own actions, and a server-only recordActivity for your app's." },
+  { title: "Audience decided at write time", text: "Each row is for the org feed, for org admins only, for one user's own history, or dropped. A private support ticket never reaches the org feed." },
+  { title: "Four read endpoints", text: "The org feed, the audit log with filters, a user's own account activity, and a streamed CSV or JSON Lines export." },
+  { title: "Your database, your rows", text: "One append-only activityEvent table, nothing added to better-auth's own tables. The schema is a documented contract, so leaving is a script." },
+  { title: "Cleanup included", text: "Retention, organization cleanup, user cleanup and a full data export. Delete a user and the rows about them go; the org trail keeps only a bare id." },
+  { title: "Headless if you want", text: "useActivityFeed, useAuditLog and useMyActivity own the state and the calls. <ActivityFeed /> and <AuditLog /> sit on top, with every string overridable." },
+];
+
+const views = [
+  {
+    key: "feed",
+    name: "Org feed",
+    reader: "listActivity · activity:read",
+    rows: [
+      { type: "billing.invoice.paid", who: "System", age: "4m", audience: "organization" },
+      { type: "auth.invitation.accepted", who: "Priya", age: "1h", audience: "organization" },
+    ],
+  },
+  {
+    key: "audit",
+    name: "Audit log",
+    reader: "listAuditLog · activity:audit",
+    rows: [
+      { type: "billing.invoice.paid", who: "System", age: "4m", audience: "organization" },
+      { type: "auth.member.role_changed", who: "Sam", age: "22m", audience: "admin" },
+      { type: "auth.api_key.created", who: "Sam", age: "40m", audience: "admin" },
+      { type: "auth.invitation.accepted", who: "Priya", age: "1h", audience: "organization" },
+    ],
+  },
+  {
+    key: "mine",
+    name: "My activity",
+    reader: "listMyActivity · your own rows",
+    rows: [
+      { type: "auth.user.signed_in", who: "You", age: "2m", audience: "user" },
+      { type: "auth.user.password_changed", who: "You", age: "3d", audience: "user" },
+    ],
+  },
+];
+
+const steps = [
+  {
+    title: "Permissions and plugin",
+    text: "Spread activityStatements into your access control: members get read, admins and owners get read, audit and export. List organization() before activity(), and hand the bus consumer to every BYO package.",
+    file: "lib/auth.ts",
+    code: `import { createEventBus } from "@byo-oss/core";
+import { activity } from "@byo-oss/activity";
+import { support } from "@byo-oss/support";
+import { betterAuth } from "better-auth";
+import { organization } from "better-auth/plugins/organization";
+import { ac, roles } from "./permissions";
+
+const activityPlugin = activity({ retentionDays: 365 });
+
+// every BYO package takes this one \`onEvent\`
+const onEvent = createEventBus([activityPlugin.record]);
+
+export const auth = betterAuth({
+  // ...your existing config
+  plugins: [
+    organization({ ac, roles }), // listed before activity()
+    activityPlugin,
+    support({ onEvent }),
+  ],
+});`,
+  },
+  {
+    title: "Migrate",
+    text: "The plugin adds one table, activityEvent, and nothing on better-auth's own tables. Your existing workflow creates it: migrate, or generate for drizzle and prisma.",
+    lang: "sh",
+    code: "npx @better-auth/cli migrate",
+  },
+  {
+    title: "Add the client plugin",
+    text: "Next to organizationClient(), so the browser can read the feed and the audit log.",
+    file: "lib/auth-client.ts",
+    code: `import { createAuthClient } from "better-auth/react";
+import { organizationClient } from "better-auth/client/plugins";
+import { activityClient } from "@byo-oss/activity/client";
+
+export const authClient = createAuthClient({
+  plugins: [organizationClient(), activityClient()],
+});`,
+  },
+  {
+    title: "Render the feed",
+    text: "For an organization, anywhere in your app. Tailwind v4 skips node_modules, so add an @source line for the package.",
+    file: "components/org-activity.tsx",
+    lang: "tsx",
+    code: `import { ActivityFeed } from "@byo-oss/activity/react";
+import { authClient } from "../lib/auth-client";
+
+export function OrgActivity({ organizationId }: { organizationId: string }) {
+  return <ActivityFeed client={authClient} organizationId={organizationId} />;
+}`,
+  },
+  {
+    title: "Record a first row",
+    text: "From server code. recordActivity is server-only and never exposed as an HTTP route. An app row with no audience is for admins only.",
+    file: "lib/first-call.ts",
+    code: `import { auth } from "./auth";
+
+const { id } = await auth.api.recordActivity({
+  body: {
+    type: "billing.invoice.paid",
+    occurredAt: new Date(),
+    actorId: null,
+    organizationId,
+    subject: { type: "invoice", id: "inv_1" },
+    data: { amountCents: 4200 },
+  },
+});`,
+  },
+];
+
+const audiences = [
+  ["organization", "the org feed, the audit log, the export", "a member who accepted an invitation, a usage limit reached"],
+  ["admin", "the audit log and the export only", "a member removed, a role changed, an API key created"],
+  ["user", "that user's own activity only", "sign-ins and failed sign-ins, password and 2FA changes"],
+  ["dropped", "nobody", "staff-internal support notes, notifications"],
+];
+
+const classifyCode = `import { activity } from "@byo-oss/activity";
+
+activity({
+  retentionDays: 365,
+  // skip a captured better-auth action
+  capture: { exclude: ["auth.session.revoked"] },
+  // a paid invoice is news for every member, not only admins
+  classify: (row) => (row.type === "billing.invoice.paid" ? "organization" : undefined),
+  // forward each stored row, for example to a hosted audit log
+  onRecord: (row) => {
+    console.log("activity", row.id, row.type);
+  },
+});`;
+
+const mapping = [
+  ["type", "action"],
+  ["occurredAt", "occurred_at"],
+  ["actorType, actorId", "actor { type, id }"],
+  ["subjectType, subjectId, userId", "targets"],
+  ["ipAddress, userAgent", "context { location, user_agent }"],
+  ["data, outcome, source, organizationId", "metadata"],
+];
+
+const outgrowSteps = [
+  ["schemas", "Configure WorkOS event schemas for each type. It requires them before it accepts an event."],
+  ["run both", "Forward each new row with onRecord, with the row id as the idempotency key."],
+  ["replay", "Replay exportActivityData from the start, oldest first, through the same function."],
+  ["cut over", "Point your audit views at the new tool."],
+  ["uninstall", "Remove the plugin and drop the activityEvent table."],
+];
+---
+
+<Base title="Activity" description="An organization activity feed and audit log for better-auth apps, kept in your own database. One plugin, one table, one consumer on your event bus." current="activity">
+  <div data-pagefind-body data-pagefind-meta="group:activity">
+    <section class="section hero">
+      <div class="container">
+        <div class="hero-copy">
+          <nav aria-label="Breadcrumb" class="breadcrumb"><a href="/">byo.dev</a><span class="faint">/</span><span>activity</span></nav>
+          <div class="meta-row">
+            <span class="muted">{product.pkg}</span>
+            <span class="badge badge-solid">v{product.version}</span>
+            <span class="badge">plugin · activity()</span>
+          </div>
+          <h1 class="h1">Activity</h1>
+          <p class="tagline">Org activity and audit log, in your database.</p>
+          <p class="lead" style="margin: 0; max-width: 540px">
+            Members see what happened in their org, admins find who did a sensitive thing and export it, and each user sees their own account
+            history. One plugin, one table, and one consumer on your event bus.
+          </p>
+          <InstallTabs pkg={product.pkg} />
+          <div class="btn-row">
+            <a href={product.docsHref} class="btn btn-solid">Read the docs</a>
+            <a href={product.repo} class="btn">GitHub ↗</a>
+            <a href="https://www.npmjs.com/package/@byo-oss/activity" class="btn">npm ↗</a>
+          </div>
+        </div>
+
+        <div class="hero-art" data-pagefind-ignore>
+          <HeroArt variant="ambient" />
+          <Frame gaps={[{ side: "top", at: "30%" }, { side: "right", at: "72%" }]} innerClass="views">
+            <div class="view-tabs" role="tablist" aria-label="Who reads what">
+              {
+                views.map((v, i) => (
+                  <button type="button" role="tab" class="view-tab" id={`view-${v.key}`} aria-selected={i === 0 ? "true" : "false"} aria-controls={`panel-${v.key}`}>
+                    {v.name}
+                  </button>
+                ))
+              }
+            </div>
+            {
+              views.map((v, i) => (
+                <div class="view-panel" role="tabpanel" id={`panel-${v.key}`} aria-labelledby={`view-${v.key}`} hidden={i !== 0}>
+                  <div class="mono faint view-reader">{v.reader}</div>
+                  <ul class="view-list">
+                    {v.rows.map((r) => (
+                      <li class="view-item">
+                        <div class="view-item-top">
+                          <span class="mono view-type">{r.type}</span>
+                          <span class="mono faint" style="font-size: 11px">{r.age}</span>
+                        </div>
+                        <div class="view-item-bottom">
+                          <span class="muted" style="font-size: 13px">{r.who}</span>
+                          <span class="badge">{r.audience}</span>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))
+            }
+            <div class="mono faint view-foot">&lt;ActivityFeed /&gt; · &lt;AuditLog /&gt; · shadcn variables</div>
+          </Frame>
+          <p class="mono faint" style="margin: 14px 0 0; font-size: 12px">Illustration. Each row has one audience, set when it was written.</p>
+        </div>
+      </div>
+    </section>
+
+    <ReliesOn product={product} note={`peerDependencies · ${product.pkg} ${product.version}`} />
+
+    <section class="section" aria-labelledby="features">
+      <div class="container">
+        <SectionHead index="01" label="what you get" title="A plugin, not a platform." id="features" />
+        <div class:list={["cells", cellsFor(features.length), "cells-lg"]} style="margin-top: 56px">
+          {
+            features.map((f, i) => (
+              <div class="cell">
+                <div class="cell-index">{String(i + 1).padStart(2, "0")}</div>
+                <h3 class="h3">{f.title}</h3>
+                <p class="body">{f.text}</p>
+              </div>
+            ))
+          }
+        </div>
+      </div>
+    </section>
+
+    <section id="quickstart" class="section" aria-labelledby="qs">
+      <div class="container">
+        <SectionHead index="02" label="quickstart" title="Five steps. Each ends on a check." id="qs">
+          If you already run better-auth with the organization plugin, you already have almost everything this needs. Add @better-auth/core at the
+          same version.
+        </SectionHead>
+        <ol class="qs-list">
+          {
+            steps.map((s, i) => (
+              <li class="qs-step">
+                <div class="qs-text">
+                  <div class="mono faint" style="font-size: 12px">step {String(i + 1).padStart(2, "0")}</div>
+                  <h3 class="mono" style="margin: 10px 0 8px; font-size: 20px">{s.title}</h3>
+                  <p class="body">{s.text}</p>
+                </div>
+                <div class="qs-code">
+                  <CodeBlock code={s.code} lang={s.lang ?? "ts"} title={s.file} />
+                </div>
+              </li>
+            ))
+          }
+        </ol>
+        <a href="/docs/activity/quickstart" class="btn" style="margin-top: 32px">Full quickstart in the docs →</a>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="audiences">
+      <div class="container split">
+        <div class="split-text">
+          <SectionHead index="03" label="audiences" title="Who may read a row is settled on write." id="audiences">
+            Readers filter on the audience column and nothing else. A row needs a user to be for a user, and an organization to be for an
+            organization or its admins; a captured row that fails the check is dropped.
+          </SectionHead>
+          <div class="table-wrap" style="margin-top: 32px">
+            <table class="mono" style="min-width: 520px">
+              <thead><tr><th scope="col">audience</th><th scope="col">who reads it</th><th scope="col">typical rows</th></tr></thead>
+              <tbody>
+                {
+                  audiences.map(([audience, who, rows]) => (
+                    <tr>
+                      <td style="color: var(--fg)">{audience}</td>
+                      <td>{who}</td>
+                      <td>{rows}</td>
+                    </tr>
+                  ))
+                }
+              </tbody>
+            </table>
+          </div>
+          <ul class="arrow-list" style="margin-top: 24px">
+            <li>classify: set the audience yourself, or drop the row</li>
+            <li>capture: turn better-auth's own actions off, or skip some</li>
+            <li>onRecord: run in parallel with a hosted audit log</li>
+          </ul>
+        </div>
+        <div class="split-code">
+          <CodeBlock code={classifyCode} title="lib/auth.ts" />
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="system">
+      <div class="container">
+        <SectionHead index="04" label="part of byo" title="Built to the conventions." id="system" />
+        <div class="cells cells-c4" style="margin-top: 56px">
+          <div class="cell" style="padding: 28px 24px 32px"><div class="cell-index">identity</div><p class="body">better-auth users and organizations. Actor, user and subject ids are plain strings with no foreign key, so deleting a user never erases an org's history.</p></div>
+          <div class="cell" style="padding: 28px 24px 32px"><div class="cell-index">access</div><p class="body">Three permissions: read for the feed, audit for the audit log, export for the export. Plan gating and vendor staff go through authorize.</p></div>
+          <div class="cell" style="padding: 28px 24px 32px"><div class="cell-index">background work</div><p class="body">One sweep, processActivityRetention, called from any scheduler, or sweepAll from @byo-oss/core, which runs each BYO package's sweep.</p></div>
+          <div class="cell" style="padding: 28px 24px 32px"><div class="cell-index">other packages</div><p class="body">Hand activityPlugin.record to createEventBus and the events from support, notifications and entitlements land in the same trail.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="outgrow">
+      <div class="container">
+        <SectionHead index="05" label="outgrowing this" title="When it's time for WorkOS Audit Logs." id="outgrow">
+          You've outgrown it when you need tamper evidence, you stream the log to a SIEM, or you keep years of rows at volume. WorkOS Audit Logs is the
+          main exit, and the export's JSON Lines already use its createEvent names. Retraced is self-hosted. Pangea Secure Audit Log is
+          tamper-evident, for when a customer needs cryptographic immutability.
+        </SectionHead>
+        <div class="table-wrap" style="margin-top: 48px">
+          <table class="mono" style="min-width: 560px">
+            <thead><tr><th scope="col">here</th><th scope="col">workos createEvent</th></tr></thead>
+            <tbody>
+              {
+                mapping.map(([here, workos]) => (
+                  <tr>
+                    <td style="color: var(--fg)">{here}</td>
+                    <td>{workos}</td>
+                  </tr>
+                ))
+              }
+            </tbody>
+          </table>
+        </div>
+        <ol class:list={["cells", cellsFor(outgrowSteps.length)]} style="margin: 48px 0 0; padding: 0; list-style: none">
+          {
+            outgrowSteps.map(([label, text], i) => (
+              <li class="cell" style="padding: 24px 22px">
+                <div class="cell-index">
+                  {String(i + 1).padStart(2, "0")} / {label}
+                </div>
+                <p class="body" style="font-size: 14px">{text}</p>
+              </li>
+            ))
+          }
+        </ol>
+        <a href="/docs/activity/outgrowing" class="btn" style="margin-top: 32px">Full migration guide →</a>
+      </div>
+    </section>
+  </div>
+
+  <nav aria-label="Other pages" class="container pager">
+    <a href="/entitlements" class="pager-link"><span class="mono faint">← previous</span><span class="mono">Entitlements</span></a>
+    <a href="/mailer" class="pager-link is-next"><span class="mono faint">next →</span><span class="mono">Mailer</span></a>
+  </nav>
+</Base>
+
+<script>
+  const tabs = [...document.querySelectorAll<HTMLButtonElement>(".view-tab")];
+
+  function select(tab: HTMLButtonElement) {
+    for (const t of tabs) {
+      const selected = t === tab;
+      t.setAttribute("aria-selected", String(selected));
+      t.tabIndex = selected ? 0 : -1;
+      const panel = document.getElementById(t.getAttribute("aria-controls") ?? "");
+      if (panel) panel.hidden = !selected;
+    }
+  }
+
+  tabs.forEach((tab, i) => {
+    tab.tabIndex = i === 0 ? 0 : -1;
+    tab.addEventListener("click", () => select(tab));
+    tab.addEventListener("keydown", (event) => {
+      const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+      if (!step) return;
+      event.preventDefault();
+      const next = tabs[(i + step + tabs.length) % tabs.length];
+      select(next);
+      next.focus();
+    });
+  });
+</script>
+
+<style>
+  .hero-art {
+    flex: 1 1 440px;
+    min-width: 0;
+  }
+
+  .hero-art :global(.views) {
+    min-height: 420px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .view-tabs {
+    display: flex;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .view-tab {
+    flex: 1;
+    min-height: 48px;
+    background: transparent;
+    color: var(--fg);
+    border: 0;
+    border-right: 1px solid var(--line);
+    font: inherit;
+    font-size: 14px;
+  }
+
+  .view-tab:last-child {
+    border-right: 0;
+  }
+
+  .view-tab:hover {
+    background: var(--hover);
+  }
+
+  .view-tab[aria-selected="true"] {
+    background: var(--raise);
+    box-shadow: inset 0 -2px 0 var(--fg);
+  }
+
+  .view-panel {
+    flex: 1;
+  }
+
+  .view-panel[hidden] {
+    display: none;
+  }
+
+  .view-reader {
+    padding: 14px 16px 10px;
+    font-size: 12px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .view-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .view-item {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .view-item-top,
+  .view-item-bottom {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .view-type {
+    font-size: 13px;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+
+  .view-foot {
+    padding: 12px 16px;
+    font-size: 11px;
+  }
+
+  .qs-list {
+    margin: 56px 0 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--line);
+  }
+
+  .qs-step {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 24px 48px;
+    padding: 36px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .qs-text {
+    flex: 1 1 280px;
+    min-width: 0;
+  }
+
+  .qs-code {
+    flex: 2 1 520px;
+    min-width: 0;
+  }
+
+  .split {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 56px;
+    align-items: flex-start;
+  }
+
+  .split-text {
+    flex: 1 1 360px;
+    min-width: 0;
+  }
+
+  .split-code {
+    flex: 1 1 560px;
+    min-width: 0;
+  }
+</style>

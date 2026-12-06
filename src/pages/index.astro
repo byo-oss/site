@@ -38,6 +38,7 @@ const preview: Record<string, { rows: [string, string][] }> = {
   notifications: { rows: [["plugins: [inbox()]", ""], ["// auth.api.notify(…)", ""]] },
   support: { rows: [["plugins: [support()]", ""], ["// ./react: SupportInbox", ""]] },
   entitlements: { rows: [["entitlements({ catalog })", ""], ["// defineEntitlements(…)", ""]] },
+  activity: { rows: [["plugins: [activity()]", ""], ["// ./react: ActivityFeed, AuditLog", ""]] },
   mailer: { rows: [["wrapsMailer({ … })", ""], ["// or ./ses, ./email-sdk", ""]] },
   core: { rows: [["createEventBus([…])", ""], ["// sweepAll(auth)", ""]] },
 };
@@ -192,6 +193,11 @@ export const auth = betterAuth({
               <td class="mono" style="color: var(--fg)">entitlements</td>
               <td>You bill by usage, sell credits or add-ons, or non-engineers need to edit plans</td>
               <td class="mono" style="color: var(--fg)">Stripe Entitlements · Autumn</td>
+            </tr>
+            <tr>
+              <td class="mono" style="color: var(--fg)">activity</td>
+              <td>You need tamper evidence, stream the log to a SIEM, or keep years of rows at volume</td>
+              <td class="mono" style="color: var(--fg)">WorkOS Audit Logs · Retraced · Pangea</td>
             </tr>
             <tr>
               <td class="mono" style="color: var(--fg)">mailer</td>
