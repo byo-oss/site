@@ -16,6 +16,7 @@ const features = [
   { title: "Addressed to users", text: "notify({ userId }) takes your better-auth user ids, not email addresses. Delete a user and their notifications go with them." },
   { title: "Organization-aware", text: "Notify a whole org, optionally filtered by role, through the better-auth organization plugin." },
   { title: "Email when it matters", text: "Route a type to email and it goes out only if it's still unread after a delay, or right away if the user isn't in the app." },
+  { title: "Preferences", text: "Declare your notification types and users turn each one off per channel, except the ones you mark required. <NotificationPreferences /> is the settings table, and the plugin skips what they turned off." },
   { title: "One component", text: "<InboxButton /> is the bell, the unread badge and the panel. Styled with shadcn variables, zero runtime dependencies." },
   { title: "Headless if you want", text: "useInbox owns the state and the calls. Anything the component does, the hook can do in your own UI." },
 ];
@@ -268,7 +269,7 @@ const outgrowSteps = [
     <section class="section" aria-labelledby="outgrow">
       <div class="container">
         <SectionHead index="05" label="outgrowing this" title="When it's time for Knock or Novu." id="outgrow">
-          You've outgrown it when you need push, SMS or chat next to in-app, a preference center and digests across channels, non-engineers editing
+          You've outgrown it when you need push, SMS or chat next to in-app, digests or org-wide preference defaults, non-engineers editing
           templates, or realtime delivery to thousands of concurrent users. Moving is a forward cutover, and your notification table stays the
           archive.
         </SectionHead>

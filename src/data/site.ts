@@ -72,7 +72,7 @@ const sources: ProductSource[] = [
         requirement: "optional",
         kind: "peer",
         peer: true,
-        text: "The ./react hooks and <InboxButton />. Skip it for server-only use.",
+        text: "The ./react hooks, <InboxButton /> and <NotificationPreferences />. Skip it for server-only use.",
       },
       {
         name: "@byo-oss/mailer",
